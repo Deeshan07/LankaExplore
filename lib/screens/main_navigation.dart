@@ -1,7 +1,6 @@
 
 import 'package:flutter/material.dart';
 
-import '../core/theme/app_theme.dart';
 import 'home/home_screen.dart';
 import 'explore/explore_screen.dart';
 import 'trips/trips_screen.dart';
