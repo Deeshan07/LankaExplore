@@ -1,19 +1,25 @@
 
 import 'package:flutter/material.dart';
-import '../../core/theme/app_theme.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-class ExploreScreen extends StatefulWidget {
+import '../../core/theme/app_theme.dart';
+import '../../models/destination.dart';
+import '../../providers/destination_provider.dart';
+import '../../services/database_service.dart';
+
+class ExploreScreen extends ConsumerStatefulWidget {
   const ExploreScreen({super.key});
 
   @override
-  State<ExploreScreen> createState() => _ExploreScreenState();
+  ConsumerState<ExploreScreen> createState() => _ExploreScreenState();
 }
 
-class _ExploreScreenState extends State<ExploreScreen> {
-  final TextEditingController searchController =
-  TextEditingController();
+class _ExploreScreenState extends ConsumerState<ExploreScreen> {
+  final TextEditingController searchController = TextEditingController();
 
   String selectedCategory = 'All';
+  final Set<String> favoriteNames = {};
+  bool isLoadingFavorites = true;
 
   final List<String> categories = [
     'All',
@@ -23,89 +29,128 @@ class _ExploreScreenState extends State<ExploreScreen> {
     'Adventure',
   ];
 
-  final List<Map<String, dynamic>> destinations = [
-    {
-      'name': 'Sigiriya Rock Fortress',
-      'district': 'Matale',
-      'category': 'Culture',
-      'description':
-      'Explore the ancient rock fortress and its remarkable history.',
-      'icon': Icons.account_balance,
-    },
-    {
-      'name': 'Ella',
-      'district': 'Badulla',
-      'category': 'Nature',
-      'description':
-      'Enjoy beautiful mountain views, waterfalls and scenic railway journeys.',
-      'icon': Icons.landscape,
-    },
-    {
-      'name': 'Galle Fort',
-      'district': 'Galle',
-      'category': 'Culture',
-      'description':
-      'Discover the historic Dutch fort and its charming streets.',
-      'icon': Icons.castle,
-    },
-    {
-      'name': 'Mirissa',
-      'district': 'Matara',
-      'category': 'Beach',
-      'description':
-      'Relax on beautiful beaches and enjoy coastal activities.',
-      'icon': Icons.beach_access,
-    },
-    {
-      'name': 'Horton Plains',
-      'district': 'Nuwara Eliya',
-      'category': 'Nature',
-      'description':
-      'Discover scenic grasslands and the famous Worlds End viewpoint.',
-      'icon': Icons.park,
-    },
-    {
-      'name': 'Kitulgala',
-      'district': 'Kegalle',
-      'category': 'Adventure',
-      'description':
-      'Experience white-water rafting and outdoor adventures.',
-      'icon': Icons.kayaking,
-    },
-    {
-      'name': 'Kandy',
-      'district': 'Kandy',
-      'category': 'Culture',
-      'description':
-      'Visit the Temple of the Sacred Tooth Relic and explore the city.',
-      'icon': Icons.temple_buddhist,
-    },
-    {
-      'name': 'Unawatuna',
-      'district': 'Galle',
-      'category': 'Beach',
-      'description':
-      'Enjoy a relaxing coastal destination with beautiful beaches.',
-      'icon': Icons.waves,
-    },
-  ];
+  @override
+  void initState() {
+    super.initState();
+    loadFavorites();
+  }
 
-  List<Map<String, dynamic>> get filteredDestinations {
+  Future<void> loadFavorites() async {
+    try {
+      final favorites = await DatabaseService.instance.getFavorites();
+
+      if (!mounted) return;
+
+      setState(() {
+        favoriteNames
+          ..clear()
+          ..addAll(
+            favorites.map((favorite) => favorite['name'] as String),
+          );
+        isLoadingFavorites = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+
+      setState(() {
+        isLoadingFavorites = false;
+      });
+
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Unable to load favourites: $error')),
+        );
+      });
+    }
+  }
+
+  Future<void> toggleFavorite(Destination destination) async {
+    final name = destination.name;
+    final wasFavorite = favoriteNames.contains(name);
+
+    try {
+      if (wasFavorite) {
+        await DatabaseService.instance.removeFavorite(name);
+      } else {
+        await DatabaseService.instance.addFavorite({
+          'name': destination.name,
+          'district': destination.district,
+          'category': destination.category,
+          'description': destination.description,
+        });
+      }
+
+      if (!mounted) return;
+
+      setState(() {
+        if (wasFavorite) {
+          favoriteNames.remove(name);
+        } else {
+          favoriteNames.add(name);
+        }
+      });
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            wasFavorite
+                ? '$name removed from Saved Places'
+                : '$name added to Saved Places',
+          ),
+          duration: const Duration(seconds: 2),
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Unable to update favourite: $error'),
+        ),
+      );
+    }
+  }
+
+  IconData getDestinationIcon(String iconKey) {
+    switch (iconKey) {
+      case 'account_balance':
+        return Icons.account_balance;
+      case 'landscape':
+        return Icons.landscape;
+      case 'castle':
+        return Icons.castle;
+      case 'beach_access':
+        return Icons.beach_access;
+      case 'park':
+        return Icons.park;
+      case 'kayaking':
+        return Icons.kayaking;
+      case 'temple_buddhist':
+        return Icons.temple_buddhist;
+      case 'waves':
+        return Icons.waves;
+      default:
+        return Icons.place;
+    }
+  }
+
+  List<Destination> filterDestinations(List<Destination> destinations) {
+    final query = searchController.text.toLowerCase();
+
     return destinations.where((destination) {
-      final query = searchController.text.toLowerCase();
-
       final matchesSearch =
-          destination['name'].toString().toLowerCase().contains(query) ||
-              destination['district'].toString().toLowerCase().contains(query);
+          destination.name.toLowerCase().contains(query) ||
+              destination.district.toLowerCase().contains(query);
 
       final matchesCategory = selectedCategory == 'All' ||
-          destination['category'] == selectedCategory;
+          destination.category == selectedCategory;
 
       return matchesSearch && matchesCategory;
     }).toList();
   }
 
-  void showDestinationDetails(Map<String, dynamic> destination) {
+  void showDestinationDetails(Destination destination) {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -115,7 +160,9 @@ class _ExploreScreenState extends State<ExploreScreen> {
           top: Radius.circular(25),
         ),
       ),
-      builder: (context) {
+      builder: (sheetContext) {
+        final name = destination.name;
+
         return Padding(
           padding: const EdgeInsets.all(24),
           child: Column(
@@ -134,13 +181,13 @@ class _ExploreScreenState extends State<ExploreScreen> {
               ),
               const SizedBox(height: 25),
               Icon(
-                destination['icon'] as IconData,
+                getDestinationIcon(destination.iconKey),
                 size: 65,
                 color: AppTheme.forestGreen,
               ),
               const SizedBox(height: 18),
               Text(
-                destination['name'],
+                name,
                 style: const TextStyle(
                   fontSize: 24,
                   fontWeight: FontWeight.bold,
@@ -149,7 +196,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
               ),
               const SizedBox(height: 8),
               Text(
-                '${destination['district']} District',
+                '${destination.district} District',
                 style: const TextStyle(
                   color: Colors.grey,
                   fontSize: 15,
@@ -157,7 +204,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
               ),
               const SizedBox(height: 18),
               Text(
-                destination['description'],
+                destination.description,
                 style: const TextStyle(
                   fontSize: 16,
                   height: 1.5,
@@ -167,16 +214,26 @@ class _ExploreScreenState extends State<ExploreScreen> {
               const SizedBox(height: 25),
               SizedBox(
                 width: double.infinity,
-                child: ElevatedButton(
+                child: ElevatedButton.icon(
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppTheme.forestGreen,
                     foregroundColor: Colors.white,
                     padding: const EdgeInsets.all(15),
                   ),
-                  onPressed: () {
-                    Navigator.pop(context);
+                  onPressed: () async {
+                    Navigator.pop(sheetContext);
+                    await toggleFavorite(destination);
                   },
-                  child: const Text('Close'),
+                  icon: Icon(
+                    favoriteNames.contains(name)
+                        ? Icons.favorite
+                        : Icons.favorite_border,
+                  ),
+                  label: Text(
+                    favoriteNames.contains(name)
+                        ? 'Remove from Saved Places'
+                        : 'Save to Favourites',
+                  ),
                 ),
               ),
               const SizedBox(height: 15),
@@ -195,7 +252,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final results = filteredDestinations;
+    final destinationState = ref.watch(destinationsProvider);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -219,7 +276,6 @@ class _ExploreScreenState extends State<ExploreScreen> {
                 style: TextStyle(color: Colors.grey),
               ),
               const SizedBox(height: 18),
-
               TextField(
                 controller: searchController,
                 onChanged: (_) => setState(() {}),
@@ -244,7 +300,6 @@ class _ExploreScreenState extends State<ExploreScreen> {
             ],
           ),
         ),
-
         SizedBox(
           height: 48,
           child: ListView.builder(
@@ -275,72 +330,134 @@ class _ExploreScreenState extends State<ExploreScreen> {
             },
           ),
         ),
-
         const SizedBox(height: 12),
-
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20),
-          child: Text(
-            '${results.length} destinations found',
-            style: const TextStyle(
-              fontWeight: FontWeight.bold,
-              color: AppTheme.darkText,
-            ),
-          ),
-        ),
-
-        const SizedBox(height: 8),
-
         Expanded(
-          child: results.isEmpty
-              ? const Center(
-            child: Text('No destinations found.'),
-          )
-              : ListView.builder(
-            padding: const EdgeInsets.all(15),
-            itemCount: results.length,
-            itemBuilder: (context, index) {
-              final destination = results[index];
-
-              return Card(
-                color: Colors.white,
-                margin: const EdgeInsets.only(bottom: 12),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: ListTile(
-                  contentPadding: const EdgeInsets.all(14),
-                  leading: CircleAvatar(
-                    radius: 27,
-                    backgroundColor:
-                    AppTheme.forestGreen.withValues(alpha: 0.12),
-                    child: Icon(
-                      destination['icon'] as IconData,
+          child: destinationState.when(
+            loading: () => const Center(
+              child: CircularProgressIndicator(
+                color: AppTheme.forestGreen,
+              ),
+            ),
+            error: (error, stackTrace) => Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(
+                      Icons.cloud_off,
+                      size: 45,
                       color: AppTheme.forestGreen,
                     ),
-                  ),
-                  title: Text(
-                    destination['name'],
-                    style: const TextStyle(
-                      fontWeight: FontWeight.bold,
-                      color: AppTheme.darkText,
+                    const SizedBox(height: 12),
+                    const Text('Unable to load destinations.'),
+                    const SizedBox(height: 12),
+                    ElevatedButton(
+                      onPressed: () {
+                        ref
+                            .read(destinationsProvider.notifier)
+                            .refreshDestinations();
+                      },
+                      child: const Text('Try Again'),
                     ),
-                  ),
-                  subtitle: Padding(
-                    padding: const EdgeInsets.only(top: 6),
-                    child: Text(
-                      '${destination['district']} District • ${destination['category']}',
-                    ),
-                  ),
-                  trailing: const Icon(
-                    Icons.arrow_forward_ios,
-                    size: 16,
-                    color: AppTheme.forestGreen,
-                  ),
-                  onTap: () {
-                    showDestinationDetails(destination);
-                  },
+                  ],
                 ),
+              ),
+            ),
+            data: (destinations) {
+              final results = filterDestinations(destinations);
+
+              return Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        '${results.length} destinations found',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          color: AppTheme.darkText,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Expanded(
+                    child: isLoadingFavorites
+                        ? const Center(
+                      child: CircularProgressIndicator(
+                        color: AppTheme.forestGreen,
+                      ),
+                    )
+                        : results.isEmpty
+                        ? const Center(
+                      child: Text('No destinations found.'),
+                    )
+                        : ListView.builder(
+                      padding: const EdgeInsets.all(15),
+                      itemCount: results.length,
+                      itemBuilder: (context, index) {
+                        final destination = results[index];
+                        final name = destination.name;
+                        final isFavorite =
+                        favoriteNames.contains(name);
+
+                        return Card(
+                          color: Colors.white,
+                          margin: const EdgeInsets.only(bottom: 12),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                          child: ListTile(
+                            contentPadding: const EdgeInsets.all(14),
+                            leading: CircleAvatar(
+                              radius: 27,
+                              backgroundColor: AppTheme.forestGreen
+                                  .withValues(alpha: 0.12),
+                              child: Icon(
+                                getDestinationIcon(
+                                  destination.iconKey,
+                                ),
+                                color: AppTheme.forestGreen,
+                              ),
+                            ),
+                            title: Text(
+                              name,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                                color: AppTheme.darkText,
+                              ),
+                            ),
+                            subtitle: Padding(
+                              padding: const EdgeInsets.only(top: 6),
+                              child: Text(
+                                '${destination.district} District • ${destination.category}',
+                              ),
+                            ),
+                            trailing: IconButton(
+                              tooltip: isFavorite
+                                  ? 'Remove from favourites'
+                                  : 'Save to favourites',
+                              icon: Icon(
+                                isFavorite
+                                    ? Icons.favorite
+                                    : Icons.favorite_border,
+                                color: isFavorite
+                                    ? Colors.red
+                                    : AppTheme.forestGreen,
+                              ),
+                              onPressed: () =>
+                                  toggleFavorite(destination),
+                            ),
+                            onTap: () =>
+                                showDestinationDetails(destination),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ],
               );
             },
           ),
@@ -349,4 +466,3 @@ class _ExploreScreenState extends State<ExploreScreen> {
     );
   }
 }
-

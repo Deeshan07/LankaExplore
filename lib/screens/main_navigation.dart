@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'home/home_screen.dart';
 import 'explore/explore_screen.dart';
 import 'trips/trips_screen.dart';
+import 'favourites/favourites_screen.dart';
 import 'journal/journal_screen.dart';
 
 class MainNavigation extends StatefulWidget {
@@ -15,6 +16,9 @@ class MainNavigation extends StatefulWidget {
 
 class _MainNavigationState extends State<MainNavigation> {
   int selectedIndex = 0;
+
+  final GlobalKey<FavouritesScreenState> favouritesKey =
+  GlobalKey<FavouritesScreenState>();
 
   final List<String> titles = [
     'LankaExplore',
@@ -30,7 +34,7 @@ class _MainNavigationState extends State<MainNavigation> {
       const HomeScreen(),
       const ExploreScreen(),
       const TripsScreen(),
-      const Center(child: Text('Favourites – Coming Next')),
+      FavouritesScreen(key: favouritesKey),
       const JournalScreen(),
     ];
 
@@ -53,6 +57,10 @@ class _MainNavigationState extends State<MainNavigation> {
           setState(() {
             selectedIndex = index;
           });
+
+          if (index == 3) {
+            favouritesKey.currentState?.loadFavorites();
+          }
         },
         destinations: const [
           NavigationDestination(
